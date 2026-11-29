@@ -306,6 +306,9 @@ The server provides the following tools:
 5. `delete_item` - Delete an openHAB item
 6. `update_item_state` - Post a state update and return the observed Item.
 7. `send_command` - Send a command to an Item by name. A successful result means openHAB accepted the command. Device feedback can arrive later.
+8. `get_item_persistence` - Read an Item's history for an explicit time window. For example, call it with `{"item_name":"RoomTemperature","start":"2026-11-28T08:00:00+01:00","end":"2026-11-28T10:00:00+01:00","raw":true,"limit":50}`. Omit `service_id` to use the default persistence service.
+
+History comes back oldest first as `data` entries with a millisecond Unix timestamp (`time`) and a string `state`. The default keeps the first sample, state changes, and the last inspected sample when they fit. Set `raw: true` to retain repeats, including any same-timestamp samples supplied by openHAB. Both modes return up to `limit` samples (default 100, maximum 500) within a 64 KiB sample-data budget. Compact mode examines up to 1,000 source samples. If `truncated` is true, narrow the time window to see more detail.
 
 **Migration for device control.** Earlier releases sent a command when callers used `update_item_state`. Move those calls to `send_command(item_name, command)`. Use `update_item_state(item_name, state)` to report a value such as a sensor reading.
 

@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -28,6 +28,21 @@ class Item(ItemUpdate):
     type: str = "String"
     state: Optional[str] = None
     metadata: Dict[str, ItemMetadata] = Field(default_factory=dict)
+
+
+MAX_HISTORY_SAMPLES = 500
+HistoryLimit = Annotated[int, Field(ge=1, le=MAX_HISTORY_SAMPLES)]
+
+
+class HistorySample(BaseModel):
+    time: int = Field(description="Unix timestamp in milliseconds")
+    state: str
+
+
+class ItemHistory(BaseModel):
+    name: str
+    data: List[HistorySample]
+    truncated: bool
 
 
 class ThingStatusInfo(BaseModel):
