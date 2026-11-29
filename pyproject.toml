@@ -29,6 +29,7 @@ dependencies = [
     "pydantic",
     "starlette",
     "uvicorn",
+    "ijson>=3.4,<4",
 ]
 
 [project.optional-dependencies]

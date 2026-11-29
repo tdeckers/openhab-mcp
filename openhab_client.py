@@ -1,16 +1,21 @@
 import re
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
+import ijson
 import requests
 
 from models import (
+    MAX_HISTORY_SAMPLES,
     ConfigStatusMessage,
     EnrichedItemChannelLinkDTO,
     FirmwareDTO,
     FirmwareStatusDTO,
+    HistorySample,
     Item,
     ItemChannelLinkDTO,
+    ItemHistory,
     ItemMetadata,
     ItemUpdate,
     PaginatedItems,
@@ -309,6 +314,80 @@ class OpenHABClient:
         )
         response.raise_for_status()
         return True
+
+    def get_item_persistence(
+        self,
+        item_name: str,
+        start: datetime,
+        end: datetime,
+        raw: bool = False,
+        limit: int = 100,
+        service_id: Optional[str] = None,
+    ) -> ItemHistory:
+        """Read a bounded chronological prefix of an Item's persisted history."""
+        if not re.fullmatch(r"[A-Za-z0-9_]+", item_name):
+            raise ValueError("A valid Item name is required")
+        if start.utcoffset() is None or end.utcoffset() is None:
+            raise ValueError("Start and end must include a timezone")
+        start, end = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+        if start >= end:
+            raise ValueError("Start must precede end")
+        if not 1 <= limit <= MAX_HISTORY_SAMPLES:
+            raise ValueError(f"Limit must be between 1 and {MAX_HISTORY_SAMPLES}")
+
+        # Ask for one extra point to distinguish exact fits from truncated history.
+        scan_limit = limit if raw else 1000
+        params = {
+            "starttime": start.isoformat(),
+            "endtime": end.isoformat(),
+            "page": 0,
+            "pagelength": scan_limit + 1,
+        }
+        if service_id is not None:
+            params["serviceId"] = service_id
+        samples = []
+        size = 2  # JSON array brackets
+        max_bytes = 64 * 1024
+
+        def append_if_fits(sample: HistorySample) -> bool:
+            nonlocal size
+            if len(samples) >= limit or len(sample.state) > max_bytes:
+                return False
+            size += len(sample.model_dump_json().encode("utf-8")) + bool(samples)
+            if size > max_bytes:
+                return False
+            samples.append(sample)
+            return True
+
+        truncated = False
+        previous = None
+        repeated_end = None
+        # Some persistence services ignore pagelength. Stop reading their response
+        # as soon as the scan or output budget is exhausted.
+        with self.session.get(
+            f"{self.base_url}/rest/persistence/items/{item_name}",
+            params=params,
+            timeout=15,
+            stream=True,
+        ) as response:
+            response.raise_for_status()
+            response.raw.decode_content = True
+            for index, point in enumerate(ijson.items(response.raw, "data.item")):
+                if index == scan_limit:
+                    truncated = True
+                    break
+                sample = HistorySample(**point)
+                if not raw and previous is not None and sample.state == previous.state:
+                    repeated_end = sample
+                else:
+                    repeated_end = None
+                    if not append_if_fits(sample):
+                        truncated = True
+                        break
+                previous = sample
+        if repeated_end is not None and not append_if_fits(repeated_end):
+            truncated = True
+        return ItemHistory(name=item_name, data=samples, truncated=truncated)
 
     def get_item_metadata(
         self, item_name: str, namespace: Optional[str] = None

@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 
 # Import the MCP server implementation
 from mcp.server import FastMCP
+from pydantic import AwareDatetime
 from starlette.applications import Starlette
 from starlette.routing import Mount, Route
 
@@ -27,8 +28,10 @@ from models import (
     EnrichedItemChannelLinkDTO,
     FirmwareDTO,
     FirmwareStatusDTO,
+    HistoryLimit,
     Item,
     ItemChannelLinkDTO,
+    ItemHistory,
     ItemMetadata,
     ItemUpdate,
     Rule,
@@ -175,6 +178,27 @@ def update_item_state(item_name: str, state: str) -> Item:
 def send_command(item_name: str, command: str) -> bool:
     """Send a device command. True means openHAB accepted the command."""
     return openhab_client.send_command(item_name, command)
+
+
+@mcp.tool()
+def get_item_persistence(
+    item_name: str,
+    start: AwareDatetime,
+    end: AwareDatetime,
+    raw: bool = False,
+    limit: HistoryLimit = 100,
+    service_id: Optional[str] = None,
+) -> ItemHistory:
+    """Get persisted samples between timezone-aware ISO timestamps, oldest first.
+
+    By default keep state changes and both ends of the inspected samples. Set raw
+    to include repeated values as returned by openHAB. Limit defaults to 100
+    (maximum 500). If truncated, narrow the time window. Omit service_id to
+    use openHAB's default persistence service.
+    """
+    return openhab_client.get_item_persistence(
+        item_name, start, end, raw, limit, service_id
+    )
 
 
 @mcp.tool()
