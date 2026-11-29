@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -11,7 +13,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test:
+    name: Run regression tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - run: uv run --locked --python 3.12 --extra dev python -m pytest -q tests/
+
   build:
+    needs: test
+    if: github.event_name != 'pull_request'
     name: Build and Push
     runs-on: ubuntu-latest
     permissions:

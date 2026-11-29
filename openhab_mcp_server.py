@@ -30,6 +30,7 @@ from models import (
     Item,
     ItemChannelLinkDTO,
     ItemMetadata,
+    ItemUpdate,
     Rule,
     Thing,
     ThingDTO,
@@ -151,8 +152,8 @@ def create_item(item: Item) -> Item:
 
 
 @mcp.tool()
-def update_item(item_name: str, item: Item) -> Item:
-    """Update an existing openHAB item"""
+def update_item(item_name: str, item: ItemUpdate) -> Item:
+    """Patch supplied Item definition fields. An empty list clears tags or groups."""
     updated_item = openhab_client.update_item(item_name, item)
     return updated_item
 
@@ -165,9 +166,15 @@ def delete_item(item_name: str) -> bool:
 
 @mcp.tool()
 def update_item_state(item_name: str, state: str) -> Item:
-    """Update the state of an openHAB item"""
+    """Update the reported Item state. Use send_command for device control."""
     updated_item = openhab_client.update_item_state(item_name, state)
     return updated_item
+
+
+@mcp.tool()
+def send_command(item_name: str, command: str) -> bool:
+    """Send a device command. True means openHAB accepted the command."""
+    return openhab_client.send_command(item_name, command)
 
 
 @mcp.tool()
