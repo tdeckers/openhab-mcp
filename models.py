@@ -10,13 +10,23 @@ class ItemMetadata(BaseModel):
     config: Dict[str, Any] = Field(default_factory=dict)
 
 
-class Item(BaseModel):
-    type: str = "String"
-    name: str
-    state: Optional[str] = None
+class ItemUpdate(BaseModel):
+    """Writable Item definition fields. Only supplied fields are applied on update."""
+
+    name: Optional[str] = None
+    type: Optional[str] = None
     label: Optional[str] = None
-    tags: List[str] = []
-    groupNames: List[str] = []
+    category: Optional[str] = None
+    groupType: Optional[str] = None
+    function: Optional[Dict[str, Any]] = None
+    tags: List[str] = Field(default_factory=list)
+    groupNames: List[str] = Field(default_factory=list)
+
+
+class Item(ItemUpdate):
+    name: str
+    type: str = "String"
+    state: Optional[str] = None
     metadata: Dict[str, ItemMetadata] = Field(default_factory=dict)
 
 

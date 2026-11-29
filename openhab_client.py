@@ -1,3 +1,4 @@
+import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
@@ -11,6 +12,7 @@ from models import (
     Item,
     ItemChannelLinkDTO,
     ItemMetadata,
+    ItemUpdate,
     PaginatedItems,
     PaginatedThings,
     PaginationInfo,
@@ -19,6 +21,7 @@ from models import (
     ThingDTO,
     ThingStatusInfo,
 )
+from thing_credentials import ThingCredentials
 
 
 class OpenHABClient:
@@ -139,10 +142,8 @@ class OpenHABClient:
         if not item.name:
             raise ValueError("Item must have a name")
 
-        if hasattr(item, "model_dump"):
-            payload = item.model_dump(exclude={"metadata"})
-        else:
-            payload = item.dict(exclude={"metadata"})
+        optional_fields = {"category", "groupType", "function"} - item.model_fields_set
+        payload = item.model_dump(exclude={"metadata"} | optional_fields)
 
         response = self.session.put(
             f"{self.base_url}/rest/items/{item.name}", json=payload
@@ -152,22 +153,20 @@ class OpenHABClient:
         # Get the created item
         return self.get_item(item.name)
 
-    def update_item(self, item_name: str, item: Item) -> Item:
+    def update_item(self, item_name: str, item: ItemUpdate) -> Item:
         """Update an existing item"""
         # Get current item to merge with updates
         current_item = self.get_item(item_name)
         if not current_item:
             raise ValueError(f"Item with name '{item_name}' not found")
 
-        # Prepare update payload
-        payload = {
-            "type": item.type or current_item.type,
-            "name": item_name,
-            "state": item.state or current_item.state,
-            "label": item.label or current_item.label,
-            "tags": item.tags or current_item.tags,
-            "groupNames": item.groupNames or current_item.groupNames,
-        }
+        writable = set(ItemUpdate.model_fields)
+        payload = current_item.model_dump(include=writable, exclude_unset=True)
+        changes = item.model_dump(include=writable, exclude_unset=True)
+        if "type" in changes and not changes["type"]:
+            raise ValueError("Item type cannot be empty")
+        payload.update(changes)
+        payload["name"] = item_name
 
         response = self.session.put(
             f"{self.base_url}/rest/items/{item_name}", json=payload
@@ -289,9 +288,8 @@ class OpenHABClient:
         if not self.get_item(item_name):
             raise ValueError(f"Item with name '{item_name}' not found")
 
-        # Update state
-        response = self.session.post(
-            f"{self.base_url}/rest/items/{item_name}",
+        response = self.session.put(
+            f"{self.base_url}/rest/items/{item_name}/state",
             data=state,
             headers={"Content-Type": "text/plain"},
         )
@@ -299,6 +297,18 @@ class OpenHABClient:
 
         # Get the updated item
         return self.get_item(item_name)
+
+    def send_command(self, item_name: str, command: str) -> bool:
+        """Send a command and report whether openHAB accepted it."""
+        if not re.fullmatch(r"[A-Za-z0-9_]+", item_name):
+            raise ValueError("A valid Item name is required")
+        response = self.session.post(
+            f"{self.base_url}/rest/items/{item_name}",
+            data=command,
+            headers={"Content-Type": "text/plain"},
+        )
+        response.raise_for_status()
+        return True
 
     def get_item_metadata(
         self, item_name: str, namespace: Optional[str] = None
@@ -422,7 +432,7 @@ class OpenHABClient:
         response.raise_for_status()
 
         raw_things = response.json()
-        filtered_things: List[Thing] = []
+        filtered_things = []
 
         for thing_data in raw_things:
             # Remove channels to keep payloads lightweight
@@ -437,11 +447,11 @@ class OpenHABClient:
             if filter_label and filter_label.lower() not in (thing_label or "").lower():
                 continue
 
-            filtered_things.append(Thing(**thing_data))
+            filtered_things.append(thing_data)
 
         reverse_sort = sort_order_normalized == "desc"
         filtered_things.sort(
-            key=lambda thing: (thing.UID or "").lower(), reverse=reverse_sort
+            key=lambda thing: thing["UID"].lower(), reverse=reverse_sort
         )
 
         total_elements = len(filtered_things)
@@ -450,7 +460,11 @@ class OpenHABClient:
         )
         start_idx = (page - 1) * page_size
         end_idx = start_idx + page_size
-        paginated_things = filtered_things[start_idx:end_idx]
+        credentials = ThingCredentials(self.base_url, self.session)
+        paginated_things = [
+            Thing(**credentials.public_thing(data))
+            for data in filtered_things[start_idx:end_idx]
+        ]
 
         pagination = PaginationInfo(
             total_elements=total_elements,
@@ -465,6 +479,13 @@ class OpenHABClient:
 
     def get_thing(self, thing_uid: str) -> Optional[Thing]:
         """Get a specific thing by UID"""
+        raw = self._get_raw_thing(thing_uid)
+        if raw is None:
+            return None
+        public = ThingCredentials(self.base_url, self.session).public_thing(raw)
+        return Thing(**public)
+
+    def _get_raw_thing(self, thing_uid: str) -> Optional[Dict[str, Any]]:
         if thing_uid is None:
             return None
 
@@ -473,7 +494,7 @@ class OpenHABClient:
                 f"{self.base_url}/rest/things/{quote(thing_uid, safe='')}"
             )
             response.raise_for_status()
-            return Thing(**response.json())
+            return response.json()
         except requests.exceptions.HTTPError as e:
             if e.response.status_code == 404:
                 return None
@@ -484,7 +505,8 @@ class OpenHABClient:
         if not thing.UID:
             raise ValueError("Thing must have a UID")
 
-        payload = thing.dict()
+        credentials = ThingCredentials(self.base_url, self.session)
+        payload = credentials.prepare_write(thing.model_dump(), {})
 
         response = self.session.post(f"{self.base_url}/rest/things", json=payload)
         response.raise_for_status()
@@ -492,12 +514,21 @@ class OpenHABClient:
         # Get the created thing
         return self.get_thing(thing.UID)
 
+    def _prepare_thing_update(self, thing_uid: str, payload: Dict[str, Any]):
+        stored = self._get_raw_thing(thing_uid)
+        if stored is None:
+            raise ValueError(f"Thing with UID '{thing_uid}' not found")
+        credentials = ThingCredentials(self.base_url, self.session)
+        return credentials.prepare_write(payload, stored)
+
     def update_thing(self, thing_uid: str, thing: ThingDTO) -> Thing:
         """Update an existing thing"""
         if not thing_uid:
             raise ValueError("Thing UID is required")
 
-        payload = thing.dict()
+        payload = self._prepare_thing_update(
+            thing_uid, thing.model_dump(exclude_unset=True)
+        )
 
         response = self.session.put(
             f"{self.base_url}/rest/things/{quote(thing_uid, safe='')}", json=payload
@@ -533,9 +564,12 @@ class OpenHABClient:
         if not thing_uid:
             raise ValueError("Thing UID is required")
 
+        payload = self._prepare_thing_update(
+            thing_uid, {"configuration": configuration}
+        )
         response = self.session.put(
             f"{self.base_url}/rest/things/{quote(thing_uid, safe='')}/config",
-            json=configuration,
+            json=payload["configuration"],
         )
         response.raise_for_status()
 

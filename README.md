@@ -11,7 +11,7 @@ The server provides comprehensive access to openHAB's core components:
 ### Items
 
 - List, get, create, update, and delete items
-- Update item states
+- Send device commands and update reported Item states
 
 ### Things
 
@@ -302,9 +302,12 @@ The server provides the following tools:
 1. `list_items` - Paginated list of openHAB items with optional tag, type, name, and label filters
 2. `get_item` - Get a specific openHAB item by name
 3. `create_item` - Create a new openHAB item
-4. `update_item` - Update an existing openHAB item
+4. `update_item` - Patch the supplied definition fields. Omitted fields keep their current values. Pass `[]` to clear tags or group membership.
 5. `delete_item` - Delete an openHAB item
-6. `update_item_state` - Update just the state of an openHAB item
+6. `update_item_state` - Post a state update and return the observed Item.
+7. `send_command` - Send a command to an Item by name. A successful result means openHAB accepted the command. Device feedback can arrive later.
+
+**Migration for device control.** Earlier releases sent a command when callers used `update_item_state`. Move those calls to `send_command(item_name, command)`. Use `update_item_state(item_name, state)` to report a value such as a sensor reading.
 
 ### Thing Management
 
@@ -319,6 +322,8 @@ The server provides the following tools:
 9. `get_thing_status` - Get openHAB thing status
 10. `get_thing_firmware_status` - Get openHAB thing firmware status
 11. `get_available_firmwares` - Get available firmwares for an openHAB thing
+
+Thing responses show `***REDACTED***` for password parameters declared by a Thing or channel type and for common credential names. An unavailable type description masks that configuration in full. When updating, omit a credential or send its placeholder back on the same field to preserve the current stored value. Supply a new value to rotate it. Use `get_thing` for an editable copy with its channels.
 
 ### Rule Management
 
