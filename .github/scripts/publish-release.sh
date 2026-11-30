@@ -18,8 +18,15 @@ fi
 
 docker buildx imagetools create --tag "$image:$TAG" "$source_image"
 if [[ $(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null) != false ]]; then
+    # An older run may be recovering after a newer version has shipped.
+    latest_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+    highest_tag=$(printf '%s\n' "$latest_tag" "$TAG" | sort -V | tail -1)
+    make_latest=false
+    if [[ $highest_tag == "$TAG" ]]; then
+        make_latest=true
+    fi
     {
         cat RELEASE.md
         printf '\nContainer image: %s:%s\n' "$image" "$TAG"
-    } | gh release create "$TAG" --verify-tag --title "$TAG" --notes-file -
+    } | gh release create "$TAG" --verify-tag --title "$TAG" --notes-file - --latest="$make_latest"
 fi

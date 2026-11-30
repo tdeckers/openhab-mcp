@@ -70,7 +70,7 @@ Use a conventional title for other PRs too (for example, `fix:`, `docs:`, or
 `ci:`). Documentation and internal maintenance can keep the current version
 and notes.
 
-CI checks the version, release notes, lockfile, and tests. When the version
+Merge after CI checks the version, release notes, lockfile, and tests. When the version
 bump reaches `main`, CI tags the merged commit, publishes the tested
 multi-platform image at `ghcr.io/tdeckers/openhab-mcp:vX.Y.Z`, and copies
 the notes into a GitHub Release. Replace the notes again for the next release.

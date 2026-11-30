@@ -21,6 +21,7 @@ jobs:
       release_tag: ${{ steps.plan.outputs.tag }}
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,9 +33,15 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           TITLE: ${{ github.event.pull_request.title }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           args=("$BASE")
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            # Recheck the merged PR, including merges made with failing PR checks.
+            TITLE=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+              jq -r --arg sha "$GITHUB_SHA" 'first(.[] | select(.merged_at and .base.ref == "main" and .merge_commit_sha == $sha) | .title) // empty')
+          fi
+          if [[ -n "$TITLE" ]]; then
             args+=(--title "$TITLE")
           fi
           tag=$(python3 .github/scripts/release_plan.py "${args[@]}")
@@ -86,7 +93,8 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=ref,event=branch,enable=${{ steps.branch.outputs.current }}
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' && steps.branch.outputs.current == 'true' }}
+            type=ref,event=branch,prefix=branch-,enable=${{ github.ref != 'refs/heads/main' && steps.branch.outputs.current == 'true' }}
             type=sha
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' && steps.branch.outputs.current == 'true' }}
 
