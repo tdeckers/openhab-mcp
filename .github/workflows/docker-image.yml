@@ -29,6 +29,7 @@ jobs:
           persist-credentials: false
       - name: Validate release version and notes
         id: plan
+        shell: bash
         if: github.event_name != 'workflow_dispatch'
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
