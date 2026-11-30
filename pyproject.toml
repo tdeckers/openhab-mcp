@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "openhab-mcp"
-version = "0.1.0"
+version = "0.5.0"
 description = "An MCP server that interacts with openHAB instances via REST API"
 authors = [
     {name = "Tom Deckers", email = "tom@example.com"},

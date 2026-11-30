@@ -58,3 +58,20 @@ To clean up development artifacts:
 ```bash
 make clean
 ```
+
+## Releasing a feature
+
+Start the PR title with `feat:` (or `feat(scope):`) for every user-facing feature.
+In that same PR, bump the minor version in `pyproject.toml`, reset the patch to
+zero, run `uv lock`, and replace `RELEASE.md` with a short description of
+what users can do and any migration steps. For example, the first feature
+after v0.5.0 is v0.6.0. A standalone fix can ship as a patch release.
+Use a conventional title for other PRs too (for example, `fix:`, `docs:`, or
+`ci:`). Documentation and internal maintenance can keep the current version
+and notes.
+
+Merge after CI checks the version, release notes, lockfile, and tests. When the version
+bump reaches `main`, CI tags the merged commit, publishes the tested
+multi-platform image at `ghcr.io/tdeckers/openhab-mcp:vX.Y.Z`, and copies
+the notes into a GitHub Release. Replace the notes again for the next release.
+To recover an interrupted publication, rerun the original push workflow.

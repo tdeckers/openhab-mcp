@@ -6,26 +6,55 @@ on:
       - main
   pull_request:
     branches: [main]
+    types: [opened, reopened, synchronize, edited]
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  queue: max
 
 jobs:
   test:
     name: Run regression tests
     runs-on: ubuntu-latest
+    outputs:
+      release_tag: ${{ steps.plan.outputs.tag }}
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate release version and notes
+        id: plan
+        shell: bash
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TITLE: ${{ github.event.pull_request.title }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          args=("$BASE")
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            # Recheck the merged PR, including merges made with failing PR checks.
+            TITLE=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+              jq -r --arg sha "$GITHUB_SHA" 'first(.[] | select(.merged_at and .base.ref == "main" and .merge_commit_sha == $sha) | .title) // empty')
+          fi
+          if [[ -n "$TITLE" ]]; then
+            args+=(--title "$TITLE")
+          fi
+          tag=$(python3 .github/scripts/release_plan.py "${args[@]}")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@v7
       - run: uv run --locked --python 3.12 --extra dev python -m pytest -q tests/
 
   build:
     needs: test
     if: github.event_name != 'pull_request'
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
     name: Build and Push
     runs-on: ubuntu-latest
     permissions:
@@ -35,7 +64,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
         with:
@@ -51,17 +80,27 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Check whether this run still owns the branch tags
+        id: branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/${GITHUB_REF#refs/}" --jq .object.sha)
+          echo "current=$([[ "$current" == "$GITHUB_SHA" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
       - name: Extract Docker metadata
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=ref,event=branch
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' && steps.branch.outputs.current == 'true' }}
+            type=ref,event=branch,prefix=branch-,enable=${{ github.ref != 'refs/heads/main' && steps.branch.outputs.current == 'true' }}
             type=sha
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' && steps.branch.outputs.current == 'true' }}
 
       - name: Build and push
+        id: image
         uses: docker/build-push-action@v5
         with:
           context: .
@@ -71,3 +110,26 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  release:
+    name: Publish versioned image and GitHub Release
+    needs: [test, build]
+    if: github.event_name == 'push' && needs.test.outputs.release_tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Publish the tested image and release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.test.outputs.release_tag }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: bash .github/scripts/publish-release.sh
