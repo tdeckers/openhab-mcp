@@ -73,5 +73,5 @@ and notes.
 Merge after CI checks the version, release notes, lockfile, and tests. When the version
 bump reaches `main`, CI tags the merged commit, publishes the tested
 multi-platform image at `ghcr.io/tdeckers/openhab-mcp:vX.Y.Z`, and copies
-the notes into a GitHub Release. Replace the notes again for the next release.
+the notes into a GitHub Release with a link to that exact image and a pull command. Replace the notes again for the next release.
 To recover an interrupted publication, rerun the original push workflow.

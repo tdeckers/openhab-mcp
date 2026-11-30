@@ -132,4 +132,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.test.outputs.release_tag }}
           DIGEST: ${{ needs.build.outputs.digest }}
+          OWNER_TYPE: ${{ github.event.repository.owner.type }}
         run: bash .github/scripts/publish-release.sh
