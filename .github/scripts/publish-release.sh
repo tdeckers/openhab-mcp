@@ -18,6 +18,19 @@ fi
 
 docker buildx imagetools create --tag "$image:$TAG" "$source_image"
 if [[ $(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null) != false ]]; then
+    # Link the package version for this exact manifest, including on a rebuilt run.
+    owner_api=users
+    if [[ $OWNER_TYPE == Organization ]]; then
+        owner_api=orgs
+    fi
+    package_versions="$owner_api/$GITHUB_REPOSITORY_OWNER/packages/container/${image##*/}/versions"
+    image_url=$(gh api --paginate "$package_versions?per_page=100" \
+        --jq ".[] | select(.name == \"${source_image##*@}\") | .html_url")
+    if [[ -z $image_url ]]; then
+        echo "Package version for $source_image is not visible yet. Rerun the release job." >&2
+        exit 1
+    fi
+
     # An older run may be recovering after a newer version has shipped.
     latest_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
     highest_tag=$(printf '%s\n' "$latest_tag" "$TAG" | sort -V | tail -1)
@@ -27,6 +40,8 @@ if [[ $(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null) != fals
     fi
     {
         cat RELEASE.md
-        printf '\nContainer image: %s:%s\n' "$image" "$TAG"
+        printf '\n## Container image\n\n'
+        printf '[View %s in GitHub Container Registry](%s?tag=%s) (Linux amd64 and arm64).\n\n' "$TAG" "$image_url" "$TAG"
+        printf '    docker pull %s:%s\n' "$image" "$TAG"
     } | gh release create "$TAG" --verify-tag --title "$TAG" --notes-file - --latest="$make_latest"
 fi
