@@ -1,0 +1,1 @@
+The v0.5.0 source release introduced bounded Item history and explicit device commands. Its [historical release notes](https://github.com/tdeckers/openhab-mcp/releases/tag/v0.5.0) include the device-control migration.

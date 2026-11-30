@@ -35,3 +35,8 @@ This repo is an MCP server that talks to a real openHAB instance over its REST A
 
 - Python formatting: Black (88 columns) and isort.
 - Lint rules: flake8 with `E203,W503` ignored.
+
+## Releases
+
+For every user-facing feature, use a `feat:` PR title and include the version
+bump, lockfile, and release notes described in [DEVELOPER.md](DEVELOPER.md#releasing-a-feature).
